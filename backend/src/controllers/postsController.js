@@ -65,6 +65,14 @@ export async function getFeed(req, res) {
 export async function createPost(req, res) {
   const { caption, image, location = '', tags = [] } = req.body;
   if (!caption?.trim() || !image?.trim()) return res.status(400).json({ message: 'Caption and image are required.' });
+  if (caption.trim().length > 500) return res.status(400).json({ message: 'Caption must be 500 characters or fewer.' });
+  if (!/^https:\/\//i.test(image) && !/^data:image\/(jpeg|png|webp|gif);base64,/i.test(image)) {
+    return res.status(400).json({ message: 'Only HTTPS image URLs or supported image uploads are allowed.' });
+  }
+  // A 1 MB file becomes about 1.34 MB when represented as a base64 data URL.
+  if (image.startsWith('data:') && image.length > 1_400_000) {
+    return res.status(413).json({ message: 'Image upload exceeds the 1 MB limit.' });
+  }
   try {
     const db = dbForToken(req.accessToken);
     const profile = await ensureProfile(db, req.user);
@@ -108,3 +116,4 @@ export async function addComment(req, res) {
     return res.status(201).json({ id: data.id, name: profile.name, avatar: profile.avatar_url, text: data.body, time: 'Just now' });
   } catch (error) { return fail(res, error); }
 }
+
