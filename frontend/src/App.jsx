@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Bookmark,
@@ -30,6 +30,7 @@ import {
 import { supabase } from "./lib/supabase";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const MAX_IMAGE_BYTES = 1024 * 1024;
 const authHeaders = (session, json = false) => ({
   ...(json ? { "Content-Type": "application/json" } : {}),
   ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
@@ -48,7 +49,7 @@ const fallbackPosts = [
     location: "Bengaluru, India",
     createdAt: "2 hours ago",
     caption:
-      "A peaceful evening in the mountains 🏔️ Nature always gives the best reset. 💙",
+      "A peaceful evening in the mountains ??? Nature always gives the best reset. ??",
     image:
       "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1400&q=90",
     tags: ["Travel", "Mountains", "Sunset", "Nature"],
@@ -60,7 +61,7 @@ const fallbackPosts = [
       {
         id: "c1",
         name: "Priya Sharma",
-        text: "Absolutely stunning! 😍",
+        text: "Absolutely stunning! ??",
         time: "1h ago",
         avatar:
           "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=80&q=80",
@@ -85,7 +86,7 @@ const fallbackPosts = [
     },
     location: "Lake Louise, Canada",
     createdAt: "5 hours ago",
-    caption: "Found a little corner of calm today. ✨",
+    caption: "Found a little corner of calm today. ?",
     image:
       "https://images.unsplash.com/photo-1439853949127-fa647821eba0?auto=format&fit=crop&w=1400&q=90",
     tags: ["Travel", "Lake"],
@@ -157,11 +158,26 @@ const fmt = (number) =>
     ? `${(number / 1000).toFixed(number >= 10000 ? 0 : 1)}K`
     : number;
 
+const fileToDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+
+const parseTags = (value) =>
+  value
+    .split(",")
+    .map((tag) => tag.trim().replace(/^#/, ""))
+    .filter(Boolean)
+    .slice(0, 12);
+
 function Logo() {
   return (
     <div className="brand">
       <span className="brand-mark">
-        <Sparkles size={20} />
+        <span aria-hidden="true">�</span>
       </span>
       <span>Pixora</span>
     </div>
@@ -178,6 +194,15 @@ function App() {
   const [toast, setToast] = useState("");
   const [session, setSession] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
+
+  const openComposer = () => {
+    if (!session) {
+      setAuthOpen(true);
+      setToast("Sign in to share a post");
+      return;
+    }
+    setComposer(true);
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -245,7 +270,7 @@ function App() {
   const addPost = (post) => {
     setPosts((items) => [post, ...items]);
     setComposer(false);
-    setToast("Your moment has been shared ✨");
+    setToast("Your moment has been shared ?");
   };
 
   return (
@@ -331,7 +356,7 @@ function App() {
               </button>
             ))}
           </nav>
-          <button className="create-button" onClick={() => setComposer(true)}>
+          <button className="create-button" onClick={openComposer}>
             <Plus size={21} /> Create Post
           </button>
           <div className="sidebar-promo">
@@ -347,13 +372,13 @@ function App() {
           <div className="mobile-stories">
             <Stories />
           </div>
-          <QuickComposer onOpen={() => setComposer(true)} />
+          <QuickComposer onOpen={openComposer} />
           <div className="feed-tabs">
             <button className="selected">For You</button>
             <button>Following</button>
             <button>Trending</button>
             <button className="grid-button">
-              <span>▦</span>
+              <span>?</span>
             </button>
           </div>
           {visiblePosts.length ? (
@@ -365,6 +390,8 @@ function App() {
                 onSave={() => toggleSave(post)}
                 onUpdate={updatePost}
                 setToast={setToast}
+                session={session}
+                onRequireAuth={() => setAuthOpen(true)}
               />
             ))
           ) : (
@@ -380,7 +407,7 @@ function App() {
       <MobileNav
         active={active}
         setActive={setActive}
-        onCreate={() => setComposer(true)}
+        onCreate={openComposer}
         onMessages={() => setMessages(true)}
       />
       {composer && (
@@ -388,6 +415,8 @@ function App() {
           onClose={() => setComposer(false)}
           onPublish={addPost}
           session={session}
+          onRequireAuth={() => setAuthOpen(true)}
+          setToast={setToast}
         />
       )}{" "}
       {messages && <MessageDrawer onClose={() => setMessages(false)} />}{" "}
@@ -423,7 +452,7 @@ function QuickComposer({ onOpen }) {
     <section className="quick-composer">
       <img src={currentUser.avatar} alt="You" />
       <button className="composer-placeholder" onClick={onOpen}>
-        What’s on your mind, Akash?
+        What's on your mind, Akash?
       </button>
       <div className="compose-types">
         <button onClick={onOpen}>
@@ -445,26 +474,37 @@ function QuickComposer({ onOpen }) {
     </section>
   );
 }
-function PostCard({ post, onLike, onSave, onUpdate, setToast }) {
+function PostCard({ post, onLike, onSave, onUpdate, setToast, session, onRequireAuth }) {
   const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
   const comments = post.commentList || [];
-  const publishComment = (e) => {
+  const publishComment = async (e) => {
     e.preventDefault();
     if (!comment.trim()) return;
-    onUpdate(post.id, {
-      comments: post.comments + 1,
-      commentList: [
-        ...comments,
-        {
-          id: Date.now(),
-          name: currentUser.name,
-          text: comment,
-          time: "Just now",
-          avatar: currentUser.avatar,
-        },
-      ],
-    });
-    setComment("");
+    if (!session) {
+      onRequireAuth();
+      setToast("Sign in to comment");
+      return;
+    }
+    setSending(true);
+    try {
+      const response = await fetch(`${API_URL}/api/posts/${post.id}/comments`, {
+        method: "POST",
+        headers: authHeaders(session, true),
+        body: JSON.stringify({ text: comment.trim() }),
+      });
+      if (!response.ok) throw new Error("Could not publish comment");
+      const created = await response.json();
+      onUpdate(post.id, {
+        comments: post.comments + 1,
+        commentList: [...comments, created],
+      });
+      setComment("");
+    } catch {
+      setToast("Comment could not be saved. Please try again.");
+    } finally {
+      setSending(false);
+    }
   };
   return (
     <article className="post-card">
@@ -473,7 +513,7 @@ function PostCard({ post, onLike, onSave, onUpdate, setToast }) {
         <div>
           <strong>{post.author.name}</strong>
           <div className="post-meta">
-            {post.createdAt} <span>•</span> <MapPin size={13} />
+            {post.createdAt} <span></span> <MapPin size={13} />
             {post.location || "Public"}
           </div>
         </div>
@@ -520,7 +560,7 @@ function PostCard({ post, onLike, onSave, onUpdate, setToast }) {
             <div>
               <b>{item.name}</b>
               <span>{item.text}</span>
-              <small>{item.time} · Reply</small>
+              <small>{item.time} � Reply</small>
             </div>
             <Heart size={16} />
           </div>
@@ -534,10 +574,7 @@ function PostCard({ post, onLike, onSave, onUpdate, setToast }) {
           onChange={(e) => setComment(e.target.value)}
           placeholder="Add a comment..."
         />
-        <button type="button">
-          <Image size={18} />
-        </button>
-        <button aria-label="Send comment">
+        <button aria-label="Send comment" disabled={sending || !comment.trim()}>
           <Send size={18} />
         </button>
       </form>
@@ -563,9 +600,9 @@ function ProfileCard() {
         </div>
         <p className="handle">@akashkirar</p>
         <p className="bio">
-          B.Tech CSE | Developer | Photographer 📸
+          B.Tech CSE | Developer | Photographer ??
           <br />
-          Sharing my journey, projects and moments. 💙
+          Sharing my journey, projects and moments. ??
         </p>
         <div className="stats">
           <span>
@@ -686,12 +723,12 @@ function EmptySearch({ query }) {
       <Search size={35} />
       <h2>No moments found</h2>
       <p>
-        We couldn’t find posts matching “{query}”. Try a person, place, or tag.
+        We couldn't find posts matching "{query}". Try a person, place, or tag.
       </p>
     </div>
   );
 }
-function CreatePost({ onClose, onPublish }) {
+function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
   const [caption, setCaption] = useState("");
   const [image, setImage] = useState(
     "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1400&q=90",
@@ -700,41 +737,55 @@ function CreatePost({ onClose, onPublish }) {
   const [visibility, setVisibility] = useState("Public");
   const [tags, setTags] = useState("Travel, Nature");
   const [error, setError] = useState("");
-  const previewFile = (event) => {
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef(null);
+  const previewFile = async (event) => {
     const file = event.target.files?.[0];
-    if (file) setImage(URL.createObjectURL(file));
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("Choose an image file (JPG, PNG, WEBP or GIF).");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("Image is too large. The maximum upload size is 1 MB.");
+      event.target.value = "";
+      return;
+    }
+    setError("");
+    setSelectedFile(file);
+    setImage(URL.createObjectURL(file));
   };
   const publish = async (e) => {
     e.preventDefault();
+    if (!session) {
+      onRequireAuth();
+      return setError("Sign in before sharing a post.");
+    }
     if (!caption.trim() || !image.trim())
       return setError("Add a caption and a photo to share your moment.");
-    const post = {
-      id: `local-${Date.now()}`,
-      author: currentUser,
-      location,
-      caption,
-      image,
-      tags: tags
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-      likes: 0,
-      comments: 0,
-      isLiked: false,
-      isSaved: false,
-      createdAt: "Just now",
-      commentList: [],
-    };
+    setUploading(true);
     try {
-      const result = await fetch("http://localhost:5000/api/posts", {
+      let imageValue = image;
+      // The compact data URL fallback keeps uploads working before a Storage bucket is configured.
+      if (selectedFile) imageValue = await fileToDataUrl(selectedFile);
+      const result = await fetch(`${API_URL}/api/posts`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(post),
+        headers: authHeaders(session, true),
+        body: JSON.stringify({
+          caption,
+          image: imageValue,
+          location,
+          visibility,
+          tags: parseTags(tags),
+        }),
       });
-      if (result.ok) onPublish(await result.json());
-      else onPublish(post);
-    } catch {
-      onPublish(post);
+      if (!result.ok) throw new Error("Post could not be saved");
+      onPublish(await result.json());
+    } catch (publishError) {
+      setError("We could not publish this post. Check your connection and try again.");
+    } finally {
+      setUploading(false);
     }
   };
   return (
@@ -756,10 +807,11 @@ function CreatePost({ onClose, onPublish }) {
         <div className="upload-area">
           <img src={image} alt="Post preview" />
           <label>
-            <Camera size={19} /> Change photo
-            <input type="file" accept="image/*" onChange={previewFile} />
+            <Camera size={19} /> Upload image
+            <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={previewFile} />
           </label>
         </div>
+        <p className="upload-hint">JPG, PNG, WEBP or GIF - maximum size: <b>1 MB</b>.</p>
         <label className="field">
           <span>Photo URL</span>
           <input
@@ -810,8 +862,8 @@ function CreatePost({ onClose, onPublish }) {
           />
         </label>
         {error && <p className="form-error">{error}</p>}
-        <button className="share-button">
-          <Send size={18} /> Share Post
+        <button className="share-button" disabled={uploading}>
+          <Send size={18} /> {uploading ? "Publishing." : "Share Post"}
         </button>
       </form>
     </div>
@@ -821,7 +873,7 @@ function MessageDrawer({ onClose }) {
   const chats = [
     [
       "Priya Sharma",
-      "That looks amazing! 😍",
+      "That looks amazing! ??",
       "2m",
       "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=100&q=80",
     ],
@@ -833,7 +885,7 @@ function MessageDrawer({ onClose }) {
     ],
     [
       "Neha Singh",
-      "Sure, let’s plan it!",
+      "Sure, let's plan it!",
       "1h",
       "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=100&q=80",
     ],
@@ -874,6 +926,51 @@ function MessageDrawer({ onClose }) {
     </div>
   );
 }
+function AuthModal({ onClose, setToast }) {
+  const [mode, setMode] = useState("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const action = mode === "signin"
+      ? supabase.auth.signInWithPassword({ email, password })
+      : supabase.auth.signUp({ email, password, options: { data: { name } } });
+    const { data, error: authError } = await action;
+    setBusy(false);
+    if (authError) return setError(authError.message);
+    if (mode === "signup" && !data.session) {
+      setToast("Account created. Check your email to confirm it, then sign in.");
+      return onClose();
+    }
+    setToast(mode === "signin" ? "Welcome back to Pixora" : "Your Pixora account is ready");
+    onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <form className="auth-modal" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}>
+        <button type="button" className="close auth-close" onClick={onClose}><X /></button>
+        <Logo />
+        <h2>{mode === "signin" ? "Welcome back" : "Create your account"}</h2>
+        <p>{mode === "signin" ? "Sign in to post, comment, like and save moments." : "Join Pixora and start sharing your moments."}</p>
+        {mode === "signup" && <label className="field"><span>Name</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength="60" /></label>}
+        <label className="field"><span>Email</span><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
+        <label className="field"><span>Password</span><input required type="password" minLength="6" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" /></label>
+        {error && <p className="form-error">{error}</p>}
+        <button className="share-button" disabled={busy}>{busy ? "Please wait." : mode === "signin" ? "Sign in" : "Create account"}</button>
+        <button type="button" className="auth-switch" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); }}>
+          {mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
+        </button>
+      </form>
+    </div>
+  );
+}
 function NotificationPanel({ onClose }) {
   return (
     <div className="notification-panel">
@@ -895,3 +992,4 @@ function NotificationPanel({ onClose }) {
   );
 }
 export default App;
+
