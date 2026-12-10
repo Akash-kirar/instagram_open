@@ -1,5 +1,8 @@
 import { dbForToken, publicDb } from '../config/supabase.js';
 
+const POSTS_BUCKET = 'post-images';
+const MAX_IMAGE_BYTES = 1024 * 1024;
+
 function fail(res, error, status = 500) {
   console.error(error);
   return res.status(status).json({ message: error?.message || 'Database request failed.' });
@@ -24,6 +27,37 @@ async function ensureProfile(db, user) {
   }).select().single();
   if (error) throw error;
   return data;
+}
+
+function readDataUrl(image) {
+  const match = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(image);
+  if (!match) return null;
+  const content = match[2].replace(/\s/g, '');
+  const buffer = Buffer.from(content, 'base64');
+  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) {
+    const error = new Error('Image upload exceeds the 1 MB limit.');
+    error.status = 413;
+    throw error;
+  }
+  return {
+    buffer,
+    contentType: `image/${match[1].toLowerCase()}`,
+    extension: match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase(),
+  };
+}
+
+async function storeUploadedImage(db, userId, image) {
+  const upload = readDataUrl(image);
+  if (!upload) return image.trim();
+  const path = `${userId}/${crypto.randomUUID()}.${upload.extension}`;
+  const { error } = await db.storage.from(POSTS_BUCKET).upload(path, upload.buffer, {
+    contentType: upload.contentType,
+    cacheControl: '31536000',
+    upsert: false,
+  });
+  if (error) throw error;
+  const { data } = db.storage.from(POSTS_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
 }
 
 async function buildFeed(db, userId = null) {
@@ -69,22 +103,19 @@ export async function createPost(req, res) {
   if (!/^https:\/\//i.test(image) && !/^data:image\/(jpeg|png|webp|gif);base64,/i.test(image)) {
     return res.status(400).json({ message: 'Only HTTPS image URLs or supported image uploads are allowed.' });
   }
-  // A 1 MB file becomes about 1.34 MB when represented as a base64 data URL.
-  if (image.startsWith('data:') && image.length > 1_400_000) {
-    return res.status(413).json({ message: 'Image upload exceeds the 1 MB limit.' });
-  }
   try {
     const db = dbForToken(req.accessToken);
     const profile = await ensureProfile(db, req.user);
     const slug = `${profile.handle}-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+    const imageUrl = await storeUploadedImage(db, req.user.id, image);
     const { data, error } = await db.from('posts').insert({
-      slug, author_id: req.user.id, caption: caption.trim(), image_url: image.trim(),
+      slug, author_id: req.user.id, caption: caption.trim(), image_url: imageUrl,
       location: location.trim(), tags: Array.isArray(tags) ? tags.slice(0, 12) : [],
     }).select('id').single();
     if (error) return fail(res, error, 400);
     const feed = await buildFeed(db, req.user.id);
     return res.status(201).json(feed.find((post) => post.id === data.id));
-  } catch (error) { return fail(res, error); }
+  } catch (error) { return fail(res, error, error.status || 500); }
 }
 
 async function toggleRelation(req, res, table) {
