@@ -1,0 +1,9 @@
+{
+  "name": "pixora-social",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "server": "npm --prefix backend run dev",
+    "install:all": "npm --prefix frontend install && npm --prefix backend install"
+  }
+}
