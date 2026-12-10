@@ -179,7 +179,7 @@ function Logo() {
       <span className="brand-mark">
         <span aria-hidden="true">�</span>
       </span>
-      <span>Pixora</span>
+      <span>Limit</span>
     </div>
   );
 }
@@ -948,7 +948,7 @@ function AuthModal({ onClose, setToast }) {
       setToast("Account created. Check your email to confirm it, then sign in.");
       return onClose();
     }
-    setToast(mode === "signin" ? "Welcome back to Pixora" : "Your Pixora account is ready");
+      setToast(mode === "signin" ? "Welcome back to Limit" : "Your Limit account is ready");
     onClose();
   };
 
@@ -958,7 +958,7 @@ function AuthModal({ onClose, setToast }) {
         <button type="button" className="close auth-close" onClick={onClose}><X /></button>
         <Logo />
         <h2>{mode === "signin" ? "Welcome back" : "Create your account"}</h2>
-        <p>{mode === "signin" ? "Sign in to post, comment, like and save moments." : "Join Pixora and start sharing your moments."}</p>
+        <p>{mode === "signin" ? "Sign in to post, comment, like and save moments." : "Join Limit and start sharing your moments."}</p>
         {mode === "signup" && <label className="field"><span>Name</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength="60" /></label>}
         <label className="field"><span>Email</span><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
         <label className="field"><span>Password</span><input required type="password" minLength="6" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" /></label>
