@@ -20,4 +20,5 @@ app.use((error, _req, res, _next) => {
 });
 
 const port = process.env.PORT || 5000;
-app.listen(port, () => console.log(`Pixora API running on :${port}`));
+app.listen(port, () => console.log(`Limit API running on :${port}`));
+
