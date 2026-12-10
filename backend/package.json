@@ -8,8 +8,11 @@
     "start": "node src/server.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "latest",
     "cors": "latest",
+    "dotenv": "latest",
     "express": "latest",
-    "morgan": "latest"
+    "morgan": "latest",
+    "pixora-social": "file:.."
   }
 }

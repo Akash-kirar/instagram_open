@@ -13,6 +13,12 @@ npm run dev
 
 The frontend runs at `http://localhost:5173` and the API runs at `http://localhost:5000`.
 
+## Deploy to Netlify
+
+The root `netlify.toml` configures Netlify to build the Vite app from `frontend/`
+and publish `frontend/dist`. Connect the repository to Netlify and trigger a new
+deploy after pushing this configuration.
+
 ## Architecture
 
 - `frontend/` — React + Vite UI, responsive from desktop down to mobile.
