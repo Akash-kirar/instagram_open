@@ -16,11 +16,11 @@ function timeAgo(value) {
 async function ensureProfile(db, user) {
   const { data: existing } = await db.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (existing) return existing;
-  const name = (user.user_metadata?.name || user.email?.split('@')[0] || 'Pixora User').trim();
+  const name = (user.user_metadata?.name || user.email?.split('@')[0] || 'Limit User').trim();
   const handle = `${name.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 18) || 'user'}_${user.id.slice(0, 5)}`;
   const { data, error } = await db.from('profiles').insert({
     id: user.id, name, handle, avatar_url: user.user_metadata?.avatar_url || null,
-    bio: 'Exploring and sharing moments on Pixora.',
+    bio: 'Exploring and sharing moments on Limit.',
   }).select().single();
   if (error) throw error;
   return data;
@@ -49,7 +49,7 @@ async function buildFeed(db, userId = null) {
     isLiked: Boolean(userId && row.post_likes?.some((like) => like.profile_id === userId)),
     isSaved: saved.has(row.id),
     commentList: (row.comment_list || []).sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((comment) => ({
-      id: comment.id, name: comment.author?.name || 'Pixora user', avatar: comment.author?.avatar_url,
+      id: comment.id, name: comment.author?.name || 'Limit user', avatar: comment.author?.avatar_url,
       text: comment.body, time: timeAgo(comment.created_at),
     })),
   }));
