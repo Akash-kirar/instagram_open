@@ -932,6 +932,7 @@ function AuthModal({ onClose, setToast }) {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState("");
 
   const submit = async (event) => {
@@ -952,6 +953,31 @@ function AuthModal({ onClose, setToast }) {
     onClose();
   };
 
+  const resendConfirmation = async () => {
+    const confirmationEmail = email.trim();
+    if (!confirmationEmail) {
+      setError("Enter the email address for your account first.");
+      return;
+    }
+
+    setResending(true);
+    setError("");
+    const { error: resendError } = await supabase.auth.resend({
+      type: "signup",
+      email: confirmationEmail,
+    });
+    setResending(false);
+
+    if (resendError) {
+      setError(resendError.message);
+      return;
+    }
+
+    setToast("Confirmation email sent. Check your inbox and spam folder, then open the link.");
+  };
+
+  const needsEmailConfirmation = mode === "signin" && /email not confirmed/i.test(error);
+
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form className="auth-modal" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}>
@@ -963,6 +989,7 @@ function AuthModal({ onClose, setToast }) {
         <label className="field"><span>Email</span><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
         <label className="field"><span>Password</span><input required type="password" minLength="6" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" /></label>
         {error && <p className="form-error">{error}</p>}
+        {needsEmailConfirmation && <button type="button" className="auth-switch resend-confirmation" onClick={resendConfirmation} disabled={resending}>{resending ? "Sending confirmation." : "Resend confirmation email"}</button>}
         <button className="share-button" disabled={busy}>{busy ? "Please wait." : mode === "signin" ? "Sign in" : "Create account"}</button>
         <button type="button" className="auth-switch" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); }}>
           {mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
