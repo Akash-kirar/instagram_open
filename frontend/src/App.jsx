@@ -981,7 +981,7 @@ function AuthModal({ onClose, setToast }) {
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form className="auth-modal" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}>
-        <button type="button" className="close auth-close" onClick={onClose}><X /></button>
+        <button type="button" className="auth-skip" onClick={onClose}>Skip for now <X size={17} /></button>
         <Logo />
         <h2>{mode === "signin" ? "Welcome back" : "Create your account"}</h2>
         <p>{mode === "signin" ? "Sign in to post, comment, like and save moments." : "Join Limit and start sharing your moments."}</p>
