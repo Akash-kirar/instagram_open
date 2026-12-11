@@ -3,7 +3,7 @@
 .upload-hint { margin:8px 0 0; color:#77728b; font-size:12px; }
 .share-button:disabled,.comment-input button:disabled { cursor:not-allowed; opacity:.58; }
 .auth-modal { width:min(420px,100%); position:relative; padding:30px; background:#fff; border-radius:23px; box-shadow:0 24px 80px #14082c45; animation:pop .22s ease-out; }
-.auth-modal .brand { min-width:0; margin-bottom:22px; }.auth-modal h2 { margin:0; font:700 26px 'Outfit'; }.auth-modal>p { color:#77728b; font-size:14px; line-height:1.45; margin:7px 0 17px; }.auth-close { position:absolute; top:17px; right:17px; }.auth-switch { display:block; width:100%; margin-top:15px; color:#6023df; font-size:13px; font-weight:700; }
+.auth-modal .brand { min-width:0; margin-bottom:22px; }.auth-modal h2 { margin:0; font:700 26px 'Outfit'; }.auth-modal>p { color:#77728b; font-size:14px; line-height:1.45; margin:7px 0 17px; }.auth-close { position:absolute; top:17px; right:17px; }.auth-switch { display:block; width:100%; margin-top:15px; color:#6023df; font-size:13px; font-weight:700; }.resend-confirmation { width:auto; margin:8px 0 -6px; padding:0; text-align:left; text-decoration:underline; }
 .brand-mark span { font-size:0 !important; }.brand-mark span::after { content:'�'; font-size:28px; }
 
 :root { --ink:#161331; --muted:#74728c; --soft:#f5f3ff; --line:#e9e7f2; --purple:#7029fa; --pink:#bd2bff; --card:#fff; --shadow:0 12px 35px rgba(48,29,111,.07); }
