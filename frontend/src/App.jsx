@@ -2215,7 +2215,7 @@ function ProfileCard({
 }) {
   const avatarInput = useRef(null);
   const myPosts = posts.filter((post) => isOwnAuthor(post.author, profile, session));
-  const previewImages = myPosts.map((post) => post.image).filter(Boolean).slice(0, 6);
+  const previewMedia = myPosts.filter((post) => Boolean(post.image)).slice(0, 6);
   const myLikes = myPosts.reduce((sum, post) => sum + (post.likes || 0), 0);
 
   return (
@@ -2289,17 +2289,21 @@ function ProfileCard({
             <b>{followingCount}</b>Following
           </button>
         </div>
-        {previewImages.length > 0 && (
+        {previewMedia.length > 0 && (
           <div className="mini-gallery">
-            {previewImages.map((src, idx) => (
+            {previewMedia.map((post, idx) => (
               <button
-                key={`${src}-${idx}`}
+                key={post.id || `${post.image}-${idx}`}
                 type="button"
                 className="mini-gallery-tile"
                 onClick={onOpenProfile}
-                aria-label={`View post photo ${idx + 1}`}
+                aria-label={`View post media ${idx + 1}`}
               >
-                <img src={src} alt="Gallery" />
+                {isVideoMedia(post.image, post.mediaType) ? (
+                  <video src={post.image} muted playsInline preload="metadata" />
+                ) : (
+                  <img src={post.image} alt="Gallery" />
+                )}
               </button>
             ))}
           </div>
