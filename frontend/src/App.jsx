@@ -9,6 +9,7 @@ import {
   Heart,
   Home,
   Image,
+  Infinity,
   MapPin,
   MessageCircle,
   MoreHorizontal,
@@ -26,15 +27,61 @@ import {
   CheckCircle2,
   LogIn,
   LogOut,
+  Moon,
+  Pencil,
+  Pin,
+  StickyNote,
+  Sun,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const MAX_IMAGE_BYTES = 1024 * 1024;
+const GUEST_POSTS_KEY = "pixora_guest_posts";
+const NOTES_KEY = "pixora_notes";
+const THEME_KEY = "pixora_theme";
+const getInitialTheme = () => {
+  try {
+    return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+};
 const authHeaders = (session, json = false) => ({
   ...(json ? { "Content-Type": "application/json" } : {}),
   ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
 });
+const readGuestPosts = () => {
+  try {
+    const raw = localStorage.getItem(GUEST_POSTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+const saveGuestPost = (post) => {
+  try {
+    const existing = readGuestPosts().filter((item) => item.id !== post.id);
+    localStorage.setItem(GUEST_POSTS_KEY, JSON.stringify([post, ...existing].slice(0, 15)));
+  } catch {
+    // Ignore storage quota errors for large base64 images.
+  }
+};
+const mergePosts = (primary, secondary) => {
+  const seen = new Set(primary.map((post) => post.id));
+  return [...primary, ...secondary.filter((post) => !seen.has(post.id))];
+};
+const readNotes = () => {
+  try {
+    const raw = localStorage.getItem(NOTES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 
 const currentUser = {
   name: "Akash Kirar",
@@ -49,7 +96,7 @@ const fallbackPosts = [
     location: "Bengaluru, India",
     createdAt: "2 hours ago",
     caption:
-      "A peaceful evening in the mountains ??? Nature always gives the best reset. ??",
+      "A peaceful evening in the mountains 🏔️ Nature always gives the best reset. 💙",
     image:
       "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1400&q=90",
     tags: ["Travel", "Mountains", "Sunset", "Nature"],
@@ -61,7 +108,7 @@ const fallbackPosts = [
       {
         id: "c1",
         name: "Priya Sharma",
-        text: "Absolutely stunning! ??",
+        text: "Absolutely stunning! 😍",
         time: "1h ago",
         avatar:
           "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=80&q=80",
@@ -86,7 +133,7 @@ const fallbackPosts = [
     },
     location: "Lake Louise, Canada",
     createdAt: "5 hours ago",
-    caption: "Found a little corner of calm today. ?",
+    caption: "Found a little corner of calm today. ✨",
     image:
       "https://images.unsplash.com/photo-1439853949127-fa647821eba0?auto=format&fit=crop&w=1400&q=90",
     tags: ["Travel", "Lake"],
@@ -151,6 +198,7 @@ const navItems = [
   [MessageCircle, "Messages"],
   [Bell, "Notifications"],
   [Bookmark, "Saved"],
+  [StickyNote, "Notes"],
   [User, "Profile"],
 ];
 const fmt = (number) =>
@@ -177,7 +225,7 @@ function Logo() {
   return (
     <div className="brand">
       <span className="brand-mark">
-        <span aria-hidden="true">�</span>
+        <Infinity size={25} strokeWidth={2.8} aria-hidden="true" />
       </span>
       <span>Limit</span>
     </div>
@@ -185,7 +233,7 @@ function Logo() {
 }
 
 function App() {
-  const [posts, setPosts] = useState(fallbackPosts);
+  const [posts, setPosts] = useState(() => mergePosts(readGuestPosts(), fallbackPosts));
   const [active, setActive] = useState("Home");
   const [query, setQuery] = useState("");
   const [composer, setComposer] = useState(false);
@@ -193,15 +241,57 @@ function App() {
   const [notifications, setNotifications] = useState(false);
   const [toast, setToast] = useState("");
   const [session, setSession] = useState(null);
+  const [guestMode, setGuestMode] = useState(false);
+  const [pendingComposer, setPendingComposer] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [lightboxPost, setLightboxPost] = useState(null);
+  const [theme, setTheme] = useState(getInitialTheme);
+  const [notes, setNotes] = useState(readNotes);
+
+  const canInteract = Boolean(session || guestMode);
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [notes]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [theme]);
 
   const openComposer = () => {
-    if (!session) {
+    if (!canInteract) {
+      setPendingComposer(true);
       setAuthOpen(true);
-      setToast("Sign in to share a post");
+      setToast("Sign in or skip to share a post");
       return;
     }
     setComposer(true);
+  };
+
+  const skipAuth = () => {
+    setGuestMode(true);
+    setAuthOpen(false);
+    if (pendingComposer) {
+      setPendingComposer(false);
+      setComposer(true);
+    } else {
+      setToast("Continuing as guest — you can now share moments");
+    }
+  };
+
+  const closeAuth = () => {
+    setPendingComposer(false);
+    setAuthOpen(false);
   };
 
   useEffect(() => {
@@ -214,7 +304,11 @@ function App() {
   useEffect(() => {
     fetch(`${API_URL}/api/feed`, { headers: authHeaders(session) })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((data) => data.length && setPosts(data))
+      .then((data) => {
+        if (data.length) {
+          setPosts(session ? data : mergePosts(data, readGuestPosts()));
+        }
+      })
       .catch(() => {});
   }, [session]);
   useEffect(() => {
@@ -236,9 +330,10 @@ function App() {
       all.map((post) => (post.id === id ? { ...post, ...patch } : post)),
     );
   const requireSession = () => {
-    if (session) return true;
+    if (canInteract) return true;
+    setPendingComposer(false);
     setAuthOpen(true);
-    setToast("Sign in to use this feature");
+    setToast("Sign in or skip to use this feature");
     return false;
   };
   const toggleLike = async (post) => {
@@ -252,7 +347,7 @@ function App() {
       method: "PATCH",
       headers: authHeaders(session),
     }).catch(() => null);
-    if (!response?.ok)
+    if (session && !response?.ok)
       updatePost(post.id, { isLiked: post.isLiked, likes: post.likes });
   };
   const toggleSave = async (post) => {
@@ -265,12 +360,13 @@ function App() {
       method: "PATCH",
       headers: authHeaders(session),
     }).catch(() => null);
-    if (!response?.ok) updatePost(post.id, { isSaved: post.isSaved });
+    if (session && !response?.ok) updatePost(post.id, { isSaved: post.isSaved });
   };
   const addPost = (post) => {
+    if (!session) saveGuestPost(post);
     setPosts((items) => [post, ...items]);
     setComposer(false);
-    setToast("Your moment has been shared ?");
+    setToast("Your moment has been shared ✨");
   };
 
   return (
@@ -288,8 +384,17 @@ function App() {
         </label>
         <div className="header-actions">
           <button
+            type="button"
+            className="icon-button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
+          </button>
+          <button
             className="icon-button desktop-only"
-            onClick={() => (session ? setComposer(true) : setAuthOpen(true))}
+            onClick={openComposer}
             aria-label="Create post"
           >
             <Plus />
@@ -353,6 +458,9 @@ function App() {
                 <Icon size={21} />
                 <span>{name}</span>
                 {name === "Messages" && <b>3</b>}
+                {name === "Notes" && notes.length > 0 && (
+                  <b className="notes-badge">{notes.length}</b>
+                )}
               </button>
             ))}
           </nav>
@@ -364,38 +472,66 @@ function App() {
             <strong>Share your moments with the world</strong>
             <span>Beautiful stories start here.</span>
           </div>
-          <button className="settings-button">
-            <Settings size={18} /> Settings
-          </button>
-        </aside>
-        <main className="feed">
-          <div className="mobile-stories">
-            <Stories />
-          </div>
-          <QuickComposer onOpen={openComposer} />
-          <div className="feed-tabs">
-            <button className="selected">For You</button>
-            <button>Following</button>
-            <button>Trending</button>
-            <button className="grid-button">
-              <span>?</span>
+          <div className="sidebar-footer">
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+              <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+              <span className={theme === "dark" ? "theme-pill on" : "theme-pill"} aria-hidden="true">
+                <i />
+              </span>
+            </button>
+            <button className="settings-button">
+              <Settings size={18} /> Settings
             </button>
           </div>
-          {visiblePosts.length ? (
-            visiblePosts.map((post) => (
-              <PostCard
-                key={post.id}
-                post={post}
-                onLike={() => toggleLike(post)}
-                onSave={() => toggleSave(post)}
-                onUpdate={updatePost}
-                setToast={setToast}
-                session={session}
-                onRequireAuth={() => setAuthOpen(true)}
-              />
-            ))
+        </aside>
+        <main className="feed">
+          {active === "Notes" ? (
+            <NotesSection
+              notes={notes}
+              setNotes={setNotes}
+              query={query}
+              onViewImage={setLightboxPost}
+              setToast={setToast}
+            />
           ) : (
-            <EmptySearch query={query} />
+            <>
+              <div className="mobile-stories">
+                <Stories />
+              </div>
+              <QuickComposer onOpen={openComposer} />
+              <div className="feed-tabs">
+                <button className="selected">For You</button>
+                <button>Following</button>
+                <button>Trending</button>
+                <button className="grid-button">
+                  <span>▦</span>
+                </button>
+              </div>
+              {visiblePosts.length ? (
+                visiblePosts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    onLike={() => toggleLike(post)}
+                    onSave={() => toggleSave(post)}
+                    onUpdate={updatePost}
+                    onViewImage={setLightboxPost}
+                    setToast={setToast}
+                    session={session}
+                    canInteract={canInteract}
+                    onRequireAuth={() => setAuthOpen(true)}
+                  />
+                ))
+              ) : (
+                <EmptySearch query={query} />
+              )}
+            </>
           )}
         </main>
         <aside className="rightbar">
@@ -415,13 +551,21 @@ function App() {
           onClose={() => setComposer(false)}
           onPublish={addPost}
           session={session}
+          canInteract={canInteract}
           onRequireAuth={() => setAuthOpen(true)}
           setToast={setToast}
         />
       )}{" "}
       {messages && <MessageDrawer onClose={() => setMessages(false)} />}{" "}
       {authOpen && (
-        <AuthModal onClose={() => setAuthOpen(false)} setToast={setToast} />
+        <AuthModal
+          onClose={closeAuth}
+          onSkip={skipAuth}
+          setToast={setToast}
+        />
+      )}{" "}
+      {lightboxPost && (
+        <ImageModal post={lightboxPost} onClose={() => setLightboxPost(null)} />
       )}{" "}
       {toast && (
         <div className="toast">
@@ -452,7 +596,7 @@ function QuickComposer({ onOpen }) {
     <section className="quick-composer">
       <img src={currentUser.avatar} alt="You" />
       <button className="composer-placeholder" onClick={onOpen}>
-        What's on your mind, Akash?
+        What’s on your mind, Akash?
       </button>
       <div className="compose-types">
         <button onClick={onOpen}>
@@ -474,32 +618,51 @@ function QuickComposer({ onOpen }) {
     </section>
   );
 }
-function PostCard({ post, onLike, onSave, onUpdate, setToast, session, onRequireAuth }) {
+function PostCard({ post, onLike, onSave, onUpdate, onViewImage, setToast, session, canInteract, onRequireAuth }) {
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
   const comments = post.commentList || [];
   const publishComment = async (e) => {
     e.preventDefault();
     if (!comment.trim()) return;
-    if (!session) {
+    if (!canInteract) {
       onRequireAuth();
-      setToast("Sign in to comment");
+      setToast("Sign in or skip to comment");
       return;
     }
+    const text = comment.trim();
     setSending(true);
     try {
       const response = await fetch(`${API_URL}/api/posts/${post.id}/comments`, {
         method: "POST",
         headers: authHeaders(session, true),
-        body: JSON.stringify({ text: comment.trim() }),
-      });
-      if (!response.ok) throw new Error("Could not publish comment");
-      const created = await response.json();
-      onUpdate(post.id, {
-        comments: post.comments + 1,
-        commentList: [...comments, created],
-      });
-      setComment("");
+        body: JSON.stringify({ text }),
+      }).catch(() => null);
+      if (response?.ok) {
+        const created = await response.json();
+        onUpdate(post.id, {
+          comments: post.comments + 1,
+          commentList: [...comments, created],
+        });
+        setComment("");
+        return;
+      }
+      if (!session) {
+        const localComment = {
+          id: `comment-${Date.now()}`,
+          name: currentUser.name,
+          avatar: currentUser.avatar,
+          text,
+          time: "Just now",
+        };
+        onUpdate(post.id, {
+          comments: post.comments + 1,
+          commentList: [...comments, localComment],
+        });
+        setComment("");
+        return;
+      }
+      throw new Error("Could not publish comment");
     } catch {
       setToast("Comment could not be saved. Please try again.");
     } finally {
@@ -513,7 +676,7 @@ function PostCard({ post, onLike, onSave, onUpdate, setToast, session, onRequire
         <div>
           <strong>{post.author.name}</strong>
           <div className="post-meta">
-            {post.createdAt} <span></span> <MapPin size={13} />
+            {post.createdAt} <span>•</span> <MapPin size={13} />
             {post.location || "Public"}
           </div>
         </div>
@@ -527,7 +690,14 @@ function PostCard({ post, onLike, onSave, onUpdate, setToast, session, onRequire
           <button key={tag}>#{tag}</button>
         ))}
       </div>
-      <img className="post-image" src={post.image} alt="Post visual" />
+      <button
+        type="button"
+        className="post-image-trigger"
+        onClick={() => onViewImage(post)}
+        aria-label="View full image"
+      >
+        <img className="post-image" src={post.image} alt="Post visual" />
+      </button>
       <div className="post-actions">
         <button className={post.isLiked ? "liked" : ""} onClick={onLike}>
           <Heart fill={post.isLiked ? "currentColor" : "none"} />
@@ -560,7 +730,7 @@ function PostCard({ post, onLike, onSave, onUpdate, setToast, session, onRequire
             <div>
               <b>{item.name}</b>
               <span>{item.text}</span>
-              <small>{item.time} � Reply</small>
+              <small>{item.time} · Reply</small>
             </div>
             <Heart size={16} />
           </div>
@@ -600,9 +770,9 @@ function ProfileCard() {
         </div>
         <p className="handle">@akashkirar</p>
         <p className="bio">
-          B.Tech CSE | Developer | Photographer ??
+          B.Tech CSE | Developer | Photographer 📸
           <br />
-          Sharing my journey, projects and moments. ??
+          Sharing my journey, projects and moments. 💙
         </p>
         <div className="stats">
           <span>
@@ -710,11 +880,289 @@ function MobileNav({ active, setActive, onCreate, onMessages }) {
         <Bell />
         <span>Alerts</span>
       </button>
+      <button
+        className={active === "Notes" ? "active" : ""}
+        onClick={() => setActive("Notes")}
+      >
+        <StickyNote />
+        <span>Notes</span>
+      </button>
       <button onClick={() => setActive("Profile")}>
         <User />
         <span>Profile</span>
       </button>
     </nav>
+  );
+}
+function NotesSection({ notes, setNotes, query, onViewImage, setToast }) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [image, setImage] = useState("");
+  const [imageName, setImageName] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [error, setError] = useState("");
+  const fileInput = useRef(null);
+
+  const resetForm = () => {
+    setTitle("");
+    setBody("");
+    setImage("");
+    setImageName("");
+    setEditingId(null);
+    setError("");
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
+  const handleImageUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("Choose an image file (JPG, PNG, WEBP or GIF).");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("Image is too large. The maximum upload size is 1 MB.");
+      event.target.value = "";
+      return;
+    }
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      setImage(dataUrl);
+      setImageName(file.name);
+      setError("");
+    } catch {
+      setError("Could not read the selected image.");
+    }
+  };
+
+  const saveNote = (event) => {
+    event.preventDefault();
+    if (!title.trim() && !body.trim() && !image.trim()) {
+      setError("Write a note or add an image before saving.");
+      return;
+    }
+    const timestamp = new Date().toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    if (editingId) {
+      setNotes((prev) =>
+        prev.map((note) =>
+          note.id === editingId
+            ? {
+                ...note,
+                title: title.trim(),
+                body: body.trim(),
+                image: image.trim(),
+                updatedAt: `Edited ${timestamp}`,
+              }
+            : note,
+        ),
+      );
+      setToast("Note updated");
+    } else {
+      const newNote = {
+        id: `note-${Date.now()}`,
+        title: title.trim(),
+        body: body.trim(),
+        image: image.trim(),
+        pinned: false,
+        createdAt: timestamp,
+        createdAtMs: Date.now(),
+      };
+      setNotes((prev) => [newNote, ...prev]);
+      setToast("Note saved");
+    }
+    resetForm();
+  };
+
+  const startEdit = (note) => {
+    setEditingId(note.id);
+    setTitle(note.title || "");
+    setBody(note.body || "");
+    setImage(note.image || "");
+    setImageName("");
+    setError("");
+  };
+
+  const togglePin = (id) => {
+    setNotes((prev) =>
+      prev.map((note) =>
+        note.id === id ? { ...note, pinned: !note.pinned } : note,
+      ),
+    );
+  };
+
+  const deleteNote = (id) => {
+    setNotes((prev) => prev.filter((note) => note.id !== id));
+    if (editingId === id) resetForm();
+    setToast("Note deleted");
+  };
+
+  const filteredNotes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [...notes]
+      .filter((note) =>
+        !q || `${note.title} ${note.body}`.toLowerCase().includes(q),
+      )
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [notes, query]);
+
+  return (
+    <section className="notes-section" aria-label="Personal Notes">
+      <div className="notes-header">
+        <div>
+          <span className="eyebrow">PRIVATE WORKSPACE</span>
+          <h2>Your Notes</h2>
+          <p>Keep personal notes and images here — separate from your public posts feed.</p>
+        </div>
+        <span className="notes-total">{notes.length} {notes.length === 1 ? "note" : "notes"}</span>
+      </div>
+
+      <form className="note-composer" onSubmit={saveNote}>
+        <input
+          className="note-title-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Note title (optional)"
+          maxLength={120}
+        />
+        <textarea
+          className="note-body-input"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="Write your note..."
+          rows={3}
+          maxLength={2000}
+        />
+
+        {image && (
+          <div className="note-image-preview">
+            <img src={image} alt="Note attachment preview" />
+            <button
+              type="button"
+              className="note-remove-image"
+              onClick={() => {
+                setImage("");
+                setImageName("");
+                if (fileInput.current) fileInput.current.value = "";
+              }}
+              aria-label="Remove note image"
+            >
+              <X size={16} /> Remove image
+            </button>
+          </div>
+        )}
+
+        <div className="note-toolbar">
+          <label className="note-upload-btn">
+            <Camera size={17} /> Upload image
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleImageUpload}
+            />
+          </label>
+          <input
+            className="note-url-input"
+            value={imageName ? "" : image}
+            onChange={(e) => {
+              setImageName("");
+              setImage(e.target.value);
+            }}
+            placeholder={
+              imageName
+                ? `Selected file: ${imageName}`
+                : "Or paste an image URL..."
+            }
+          />
+          {editingId && (
+            <button type="button" className="note-cancel-btn" onClick={resetForm}>
+              Cancel
+            </button>
+          )}
+          <button type="submit" className="note-save-btn">
+            <Plus size={17} /> {editingId ? "Update Note" : "Add Note"}
+          </button>
+        </div>
+        {error && <p className="form-error">{error}</p>}
+      </form>
+
+      {filteredNotes.length ? (
+        <div className="notes-grid">
+          {filteredNotes.map((note) => (
+            <article
+              key={note.id}
+              className={note.pinned ? "note-card pinned" : "note-card"}
+            >
+              <div className="note-card-head">
+                <div>
+                  {note.title && <h3>{note.title}</h3>}
+                  <small>{note.updatedAt || note.createdAt}</small>
+                </div>
+                <div className="note-card-actions">
+                  <button
+                    type="button"
+                    className={note.pinned ? "active" : ""}
+                    onClick={() => togglePin(note.id)}
+                    aria-label={note.pinned ? "Unpin note" : "Pin note"}
+                    title={note.pinned ? "Unpin note" : "Pin note"}
+                  >
+                    <Pin size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startEdit(note)}
+                    aria-label="Edit note"
+                    title="Edit note"
+                  >
+                    <Pencil size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteNote(note.id)}
+                    aria-label="Delete note"
+                    title="Delete note"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+              {note.body && <p className="note-card-body">{note.body}</p>}
+              {note.image && (
+                <button
+                  type="button"
+                  className="note-image-trigger"
+                  onClick={() =>
+                    onViewImage({
+                      image: note.image,
+                      caption: note.title || note.body,
+                      author: { name: "Personal Note" },
+                    })
+                  }
+                  aria-label="View full note image"
+                >
+                  <img src={note.image} alt={note.title || "Note attachment"} />
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="empty-search notes-empty">
+          <StickyNote size={36} />
+          <h2>{query ? "No matching notes" : "No notes yet"}</h2>
+          <p>
+            {query
+              ? `No personal notes match “${query}”.`
+              : "Add your first note above — with text, an uploaded image, or an image URL."}
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 function EmptySearch({ query }) {
@@ -723,12 +1171,12 @@ function EmptySearch({ query }) {
       <Search size={35} />
       <h2>No moments found</h2>
       <p>
-        We couldn't find posts matching "{query}". Try a person, place, or tag.
+        We couldn’t find posts matching “{query}”. Try a person, place, or tag.
       </p>
     </div>
   );
 }
-function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
+function CreatePost({ onClose, onPublish, session, canInteract, onRequireAuth }) {
   const [caption, setCaption] = useState("");
   const [image, setImage] = useState(
     "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1400&q=90",
@@ -740,6 +1188,12 @@ function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef(null);
+  const objectUrlRef = useRef("");
+
+  useEffect(() => () => {
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+  }, []);
+
   const previewFile = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -752,21 +1206,24 @@ function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
       event.target.value = "";
       return;
     }
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+    const previewUrl = URL.createObjectURL(file);
+    objectUrlRef.current = previewUrl;
     setError("");
     setSelectedFile(file);
-    setImage(URL.createObjectURL(file));
+    setImage(previewUrl);
   };
   const publish = async (e) => {
     e.preventDefault();
-    if (!session) {
+    if (!canInteract) {
       onRequireAuth();
-      return setError("Sign in before sharing a post.");
+      return setError("Sign in or skip before sharing a post.");
     }
     if (!caption.trim() || !image.trim())
       return setError("Add a caption and a photo to share your moment.");
     setUploading(true);
     try {
-      let imageValue = image;
+      let imageValue = image.trim();
       // The compact data URL fallback keeps uploads working before a Storage bucket is configured.
       if (selectedFile) imageValue = await fileToDataUrl(selectedFile);
       const result = await fetch(`${API_URL}/api/posts`, {
@@ -779,11 +1236,32 @@ function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
           visibility,
           tags: parseTags(tags),
         }),
-      });
-      if (!result.ok) throw new Error("Post could not be saved");
-      onPublish(await result.json());
+      }).catch(() => null);
+      if (result?.ok) {
+        onPublish(await result.json());
+        return;
+      }
+      if (!session) {
+        onPublish({
+          id: `guest-${Date.now()}`,
+          author: currentUser,
+          location: location.trim(),
+          createdAt: "Just now",
+          caption: caption.trim(),
+          image: imageValue,
+          tags: parseTags(tags),
+          likes: 0,
+          comments: 0,
+          isLiked: false,
+          isSaved: false,
+          commentList: [],
+        });
+        return;
+      }
+      const errData = await result?.json().catch(() => null);
+      throw new Error(errData?.message || "Post could not be saved");
     } catch (publishError) {
-      setError("We could not publish this post. Check your connection and try again.");
+      setError(publishError.message || "We could not publish this post. Check your connection and try again.");
     } finally {
       setUploading(false);
     }
@@ -805,19 +1283,33 @@ function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
           </button>
         </div>
         <div className="upload-area">
-          <img src={image} alt="Post preview" />
+          {image ? (
+            <img src={image} alt="Post preview" />
+          ) : (
+            <div className="upload-empty" onClick={() => fileInput.current?.click()}>
+              <Image size={28} />
+              <span>Add an image or paste a URL below</span>
+            </div>
+          )}
           <label>
-            <Camera size={19} /> Upload image
+            <Camera size={19} /> Add image
             <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={previewFile} />
           </label>
         </div>
-        <p className="upload-hint">JPG, PNG, WEBP or GIF - maximum size: <b>1 MB</b>.</p>
+        <p className="upload-hint">JPG, PNG, WEBP or GIF — maximum size: <b>1 MB</b>.</p>
         <label className="field">
           <span>Photo URL</span>
           <input
-            value={image}
-            onChange={(e) => setImage(e.target.value)}
-            placeholder="Paste an image URL"
+            value={selectedFile ? "" : image}
+            onChange={(e) => {
+              if (objectUrlRef.current) {
+                URL.revokeObjectURL(objectUrlRef.current);
+                objectUrlRef.current = "";
+              }
+              setSelectedFile(null);
+              setImage(e.target.value);
+            }}
+            placeholder={selectedFile ? `Selected file: ${selectedFile.name}` : "Paste an image URL"}
           />
         </label>
         <label className="field">
@@ -863,7 +1355,7 @@ function CreatePost({ onClose, onPublish, session, onRequireAuth, setToast }) {
         </label>
         {error && <p className="form-error">{error}</p>}
         <button className="share-button" disabled={uploading}>
-          <Send size={18} /> {uploading ? "Publishing." : "Share Post"}
+          <Send size={18} /> {uploading ? "Publishing…" : "Share Post"}
         </button>
       </form>
     </div>
@@ -873,7 +1365,7 @@ function MessageDrawer({ onClose }) {
   const chats = [
     [
       "Priya Sharma",
-      "That looks amazing! ??",
+      "That looks amazing! 😍",
       "2m",
       "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=100&q=80",
     ],
@@ -885,7 +1377,7 @@ function MessageDrawer({ onClose }) {
     ],
     [
       "Neha Singh",
-      "Sure, let's plan it!",
+      "Sure, let’s plan it!",
       "1h",
       "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=100&q=80",
     ],
@@ -926,7 +1418,7 @@ function MessageDrawer({ onClose }) {
     </div>
   );
 }
-function AuthModal({ onClose, setToast }) {
+function AuthModal({ onClose, onSkip, setToast }) {
   const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -981,7 +1473,7 @@ function AuthModal({ onClose, setToast }) {
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form className="auth-modal" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}>
-        <button type="button" className="auth-skip" onClick={onClose}>Skip for now <X size={17} /></button>
+        <button type="button" className="auth-skip" onClick={onSkip}>Skip for now <X size={17} /></button>
         <Logo />
         <h2>{mode === "signin" ? "Welcome back" : "Create your account"}</h2>
         <p>{mode === "signin" ? "Sign in to post, comment, like and save moments." : "Join Limit and start sharing your moments."}</p>
@@ -989,8 +1481,8 @@ function AuthModal({ onClose, setToast }) {
         <label className="field"><span>Email</span><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
         <label className="field"><span>Password</span><input required type="password" minLength="6" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" /></label>
         {error && <p className="form-error">{error}</p>}
-        {needsEmailConfirmation && <button type="button" className="auth-switch resend-confirmation" onClick={resendConfirmation} disabled={resending}>{resending ? "Sending confirmation." : "Resend confirmation email"}</button>}
-        <button className="share-button" disabled={busy}>{busy ? "Please wait." : mode === "signin" ? "Sign in" : "Create account"}</button>
+        {needsEmailConfirmation && <button type="button" className="auth-switch resend-confirmation" onClick={resendConfirmation} disabled={resending}>{resending ? "Sending confirmation…" : "Resend confirmation email"}</button>}
+        <button className="share-button" disabled={busy}>{busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button>
         <button type="button" className="auth-switch" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); }}>
           {mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
         </button>
@@ -1018,5 +1510,45 @@ function NotificationPanel({ onClose }) {
     </div>
   );
 }
-export default App;
+function ImageModal({ post, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
+  return (
+    <div
+      className="lightbox-backdrop"
+      onMouseDown={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Full image preview"
+    >
+      <div className="lightbox-content" onMouseDown={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          className="lightbox-close"
+          onClick={onClose}
+          aria-label="Close full image"
+        >
+          <X size={20} />
+        </button>
+        <img
+          className="lightbox-image"
+          src={post.image}
+          alt={post.caption || "Full post visual"}
+        />
+        {(post.author?.name || post.caption) && (
+          <div className="lightbox-caption">
+            {post.author?.name && <strong>{post.author.name}</strong>}
+            {post.caption && <span>{post.caption}</span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+export default App;

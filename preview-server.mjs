@@ -2,7 +2,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 
-const root = join(process.cwd(), 'frontend');
+const root = join(process.cwd(), 'frontend', 'dist');
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 createServer((req, res) => {
   const path = req.url === '/' ? join(root, 'preview.html') : join(root, req.url.replace(/^\//, ''));

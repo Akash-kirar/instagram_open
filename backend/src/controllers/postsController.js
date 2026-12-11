@@ -1,7 +1,25 @@
 import { dbForToken, publicDb } from '../config/supabase.js';
+import { posts as guestPosts, user as guestUser } from '../data/store.js';
 
 const POSTS_BUCKET = 'post-images';
 const MAX_IMAGE_BYTES = 1024 * 1024;
+const createdGuestPosts = [];
+
+function hasInvalidToken(req, res) {
+  if (req.accessToken && !req.user) {
+    res.status(401).json({ message: 'Please sign in to continue.' });
+    return true;
+  }
+  return false;
+}
+
+function getAllGuestPosts() {
+  return [...createdGuestPosts, ...guestPosts];
+}
+
+function findGuestPost(id) {
+  return getAllGuestPosts().find((post) => post.id === id);
+}
 
 function fail(res, error, status = 500) {
   console.error(error);
@@ -92,25 +110,51 @@ async function buildFeed(db, userId = null) {
 export async function getFeed(req, res) {
   try {
     const db = req.accessToken ? dbForToken(req.accessToken) : publicDb;
-    return res.json(await buildFeed(db, req.user?.id));
-  } catch (error) { return fail(res, error); }
+    const supabaseFeed = await buildFeed(db, req.user?.id);
+    return res.json([...createdGuestPosts, ...supabaseFeed]);
+  } catch (error) {
+    if (!req.user) return res.json(getAllGuestPosts());
+    return fail(res, error);
+  }
 }
 
 export async function createPost(req, res) {
+  if (hasInvalidToken(req, res)) return;
   const { caption, image, location = '', tags = [] } = req.body;
   if (!caption?.trim() || !image?.trim()) return res.status(400).json({ message: 'Caption and image are required.' });
   if (caption.trim().length > 500) return res.status(400).json({ message: 'Caption must be 500 characters or fewer.' });
   if (!/^https:\/\//i.test(image) && !/^data:image\/(jpeg|png|webp|gif);base64,/i.test(image)) {
     return res.status(400).json({ message: 'Only HTTPS image URLs or supported image uploads are allowed.' });
   }
+  const normalizedTags = Array.isArray(tags) ? tags.slice(0, 12) : [];
   try {
+    if (!req.user) {
+      readDataUrl(image);
+      const guestPost = {
+        id: `guest-${crypto.randomUUID()}`,
+        slug: `guest-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+        author: guestUser,
+        location: location.trim(),
+        createdAt: 'Just now',
+        caption: caption.trim(),
+        image: image.trim(),
+        tags: normalizedTags,
+        likes: 0,
+        comments: 0,
+        isLiked: false,
+        isSaved: false,
+        commentList: [],
+      };
+      createdGuestPosts.unshift(guestPost);
+      return res.status(201).json(guestPost);
+    }
     const db = dbForToken(req.accessToken);
     const profile = await ensureProfile(db, req.user);
     const slug = `${profile.handle}-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
     const imageUrl = await storeUploadedImage(db, req.user.id, image);
     const { data, error } = await db.from('posts').insert({
       slug, author_id: req.user.id, caption: caption.trim(), image_url: imageUrl,
-      location: location.trim(), tags: Array.isArray(tags) ? tags.slice(0, 12) : [],
+      location: location.trim(), tags: normalizedTags,
     }).select('id').single();
     if (error) return fail(res, error, 400);
     const feed = await buildFeed(db, req.user.id);
@@ -119,7 +163,17 @@ export async function createPost(req, res) {
 }
 
 async function toggleRelation(req, res, table) {
+  if (hasInvalidToken(req, res)) return;
   try {
+    if (!req.user) {
+      const post = findGuestPost(req.params.id);
+      if (!post) return res.status(404).json({ message: 'Post not found.' });
+      const field = table === 'post_likes' ? 'isLiked' : 'isSaved';
+      const active = !post[field];
+      post[field] = active;
+      if (table === 'post_likes') post.likes = Math.max(0, post.likes + (active ? 1 : -1));
+      return res.json({ active });
+    }
     const db = dbForToken(req.accessToken);
     await ensureProfile(db, req.user);
     const match = { post_id: req.params.id, profile_id: req.user.id };
@@ -135,9 +189,24 @@ export const toggleLike = (req, res) => toggleRelation(req, res, 'post_likes');
 export const toggleSave = (req, res) => toggleRelation(req, res, 'saved_posts');
 
 export async function addComment(req, res) {
+  if (hasInvalidToken(req, res)) return;
   const text = req.body.text?.trim();
   if (!text) return res.status(400).json({ message: 'Valid comment required.' });
   try {
+    if (!req.user) {
+      const post = findGuestPost(req.params.id);
+      if (!post) return res.status(404).json({ message: 'Post not found.' });
+      const created = {
+        id: `comment-${crypto.randomUUID()}`,
+        name: guestUser.name,
+        avatar: guestUser.avatar,
+        text,
+        time: 'Just now',
+      };
+      post.commentList = [...(post.commentList || []), created];
+      post.comments = (post.comments || 0) + 1;
+      return res.status(201).json(created);
+    }
     const db = dbForToken(req.accessToken);
     const profile = await ensureProfile(db, req.user);
     const { data, error } = await db.from('comments').insert({
@@ -147,4 +216,3 @@ export async function addComment(req, res) {
     return res.status(201).json({ id: data.id, name: profile.name, avatar: profile.avatar_url, text: data.body, time: 'Just now' });
   } catch (error) { return fail(res, error); }
 }
-
