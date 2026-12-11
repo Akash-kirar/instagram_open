@@ -1,0 +1,67 @@
+name: Pixora CI Pipeline
+
+on:
+  push:
+    branches: [development, main]
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend Build and Testing
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run Frontend Tests
+        run: npm run test --if-present
+
+      - name: Check Production Build
+        run: npm run build
+
+  backend:
+    name: Backend Validation and Testing
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Check JavaScript Syntax
+        run: |
+          find src -name "*.js" -exec node --check {} \;
+
+      - name: Run Backend Tests
+        run: npm run test --if-present
